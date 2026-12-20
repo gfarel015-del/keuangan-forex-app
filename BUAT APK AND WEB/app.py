@@ -9,9 +9,10 @@ st.set_page_config(page_title="Cashflow & Forex Pro v3", page_icon="💰", layou
 
 @st.cache_resource
 def init_connection():
-    h = "https://"
-    g = "https://googleapis.com"
-    scopes = [h + g + "spreadsheets", h + g + "drive"]
+    scopes = [
+        "https://" + "https://googleapis.com" + "/auth/spreadsheets",
+        "https://" + "https://googleapis.com" + "/auth/drive"
+    ]
     creds_dict = dict(st.secrets["gcp_service_account"])
     creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
     return gspread.authorize(creds)
