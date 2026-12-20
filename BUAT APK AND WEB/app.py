@@ -5,7 +5,6 @@ from google.oauth2.service_account import Credentials
 import re
 from datetime import datetime
 from PIL import Image
-import pytesseract
 
 st.set_page_config(page_title="Cashflow & Forex Pro", layout="centered")
 
