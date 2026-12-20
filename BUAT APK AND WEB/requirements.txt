@@ -1,8 +1,0 @@
-streamlit
-pandas
-gspread
-google-auth
-pillow
-pytesseract
-lxml
-html5lib
