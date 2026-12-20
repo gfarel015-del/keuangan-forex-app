@@ -9,7 +9,9 @@ st.set_page_config(page_title="Cashflow & Forex Pro v3", page_icon="💰", layou
 
 @st.cache_resource
 def init_connection():
-    scopes = ["https://" + "https://googleapis.com", "https://" + "https://googleapis.com"]
+    h = "https://"
+    g = "https://googleapis.com"
+    scopes = [h + g + "spreadsheets", h + g + "drive"]
     creds_dict = dict(st.secrets["gcp_service_account"])
     creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
     return gspread.authorize(creds)
@@ -120,7 +122,6 @@ with tab2:
     if not df_cash_view.empty:
         st.subheader("Riwayat Mutasi Tercatat")
         st.dataframe(df_cash_view.drop(columns=["Bulan"], errors="ignore").iloc[::-1], use_container_width=True)
-
 with tab3:
     st.subheader("Evaluasi Konsistensi Trading")
     with st.expander("📂 Auto-Import Laporan MT5 (HTML / CSV) ke Google Sheets"):
@@ -161,3 +162,50 @@ with tab3:
                             st.rerun()
                     else:
                         st.warning("Tidak ditemukan baris BUY/SELL pada file ini.")
+                else:
+                    st.warning("Format kolom tidak standar. Gunakan input manual di bawah.")
+            except Exception as e:
+                st.error(f"Gagal memproses file MT5: {e}")
+
+    if not df_forex.empty:
+        df_forex["PnL"] = pd.to_numeric(df_forex["PnL"], errors="coerce").fillna(0)
+        total_trd = len(df_forex)
+        wins = len(df_forex[df_forex["PnL"] > 0])
+        losses = len(df_forex[df_forex["PnL"] < 0])
+        win_rate = (wins / total_trd) * 100
+        net_pnl = df_forex["PnL"].sum()
+
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Win Rate", f"{win_rate:.1f}%", f"{wins}W / {losses}L")
+        c2.metric("Net PnL ($)", f"${net_pnl:.2f}")
+        c3.metric("Total Entry", f"{total_trd}x")
+
+        df_forex["Entry_Ke"] = range(1, len(df_forex) + 1)
+        df_forex["Kumulatif_USD"] = df_forex["PnL"].cumsum()
+        fig_eq = px.area(df_forex, x="Entry_Ke", y="Kumulatif_USD", title="Kurva Pertumbuhan Profit Trading ($)", markers=True)
+        fig_eq.add_hline(y=0, line_dash="dash", line_color="red")
+        fig_eq.update_layout(height=300, margin=dict(l=10, r=10, t=40, b=10))
+        st.plotly_chart(fig_eq, use_container_width=True)
+
+        setup_df = df_forex.groupby("Kategori_Setup")["PnL"].sum().reset_index()
+        fig_setup = px.bar(setup_df, x="Kategori_Setup", y="PnL", color="PnL", title="Profit/Loss ($) per Setup", color_continuous_scale=["#EF553B", "#00CC96"])
+        fig_setup.update_layout(height=300, margin=dict(l=10, r=10, t=40, b=10))
+        st.plotly_chart(fig_setup, use_container_width=True)
+
+    with st.expander("➕ Catat Entry Trading Manual (Auto-Konversi IDR/Cent/USD)", expanded=True):
+        akun_manual = st.selectbox("Jenis Akun yang Dipakai:", ["IDR (Rupiah)", "USD ($)", "Cent (USC)"])
+        kurs_manual = st.number_input("Kurs Broker (Rp per $1):", min_value=1000, value=16000, step=500) if akun_manual == "IDR (Rupiah)" else 16000
+
+        with st.form("form_forex", clear_on_submit=True):
+            tgl_f = st.date_input("Tanggal Entry", datetime.today())
+            pair = st.selectbox("Pair", ["XAUUSD", "XAUUSDm", "XAUUSDc", "EURUSD", "GBPUSD", "USDJPY", "Lainnya"])
+            tipe = st.radio("Posisi", ["BUY", "SELL"], horizontal=True)
+            lot = st.number_input("Total Lot (misal 10 layer x 0.01 = 0.10)", min_value=0.01, step=0.01, value=0.01)
+            setup = st.selectbox("Setup", ["Trading News (NFP/CPI/FOMC)", "SND Zone", "Price Action", "Lainnya"])
+            raw_input_pnl = st.number_input(f"Profit / Loss dalam {akun_manual} (minus - jika loss)", step=1.0)
+
+            if st.form_submit_button("Simpan Jurnal Trading"):
+                final_usd = round(raw_input_pnl / kurs_manual, 2) if akun_manual == "IDR (Rupiah)" else (round(raw_input_pnl / 100.0, 2) if akun_manual == "Cent (USC)" else round(raw_input_pnl, 2))
+                ws_forex.append_row([str(tgl_f), pair, tipe, float(lot), setup, final_usd])
+                st.success(f"✅ Tersimpan! ({raw_input_pnl:,.2f} {akun_manual} = ${final_usd:.2f} USD)")
+                st.rerun()
